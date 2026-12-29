@@ -87,12 +87,14 @@ class SamplingMode:
             reaches this threshold.
         :type probability_threshold: Optional[float]
         :param seed: Random seed for reproducible sampling. Using the same seed
-            with the same inputs will produce the same outputs.
+            with the same inputs will produce the same outputs. Requires ``top`` or
+            ``probability_threshold``.
         :type seed: Optional[int]
         :return: A SamplingMode configured for random sampling
         :rtype: SamplingMode
         :raises ValueError: If both top and probability_threshold are specified,
-            or if values are out of valid ranges
+            if seed is specified without either of them, or if values are out of
+            valid ranges
 
         Examples:
             Random sampling with top-k::
@@ -114,17 +116,11 @@ class SamplingMode:
                 )
                 options = fm.GenerationOptions(sampling=sampling)
 
-            Random sampling with seed only::
-
-                import apple_fm_sdk as fm
-
-                # Reproducible random sampling without constraints
-                sampling = fm.SamplingMode.random(seed=42)
-                options = fm.GenerationOptions(sampling=sampling)
-
         Note:
             - Only one of ``top`` or ``probability_threshold`` can be specified
-            - If neither is specified, all tokens are considered
+            - ``seed`` requires ``top`` or ``probability_threshold``
+            - If neither is specified, the system chooses its default sampling
+              mode, the same as leaving ``GenerationOptions.sampling`` unset
             - The ``seed`` parameter enables reproducible generation
         """
         if top is not None and probability_threshold is not None:
@@ -144,6 +140,9 @@ class SamplingMode:
 
         if seed is not None and not isinstance(seed, int):
             raise ValueError("'seed' must be an integer")
+
+        if seed is not None and top is None and probability_threshold is None:
+            raise ValueError("'seed' requires either 'top' or 'probability_threshold'.")
 
         return cls(
             mode_type=SamplingModeType.RANDOM,
@@ -278,11 +277,11 @@ class GenerationOptions:
             sampling_dict = {"mode": self.sampling.mode_type.value}
             if self.sampling.mode_type == SamplingModeType.RANDOM:
                 if self.sampling.top is not None:
-                    sampling_dict["top_k"] = str(self.sampling.top)
+                    sampling_dict["top_k"] = self.sampling.top
                 if self.sampling.probability_threshold is not None:
-                    sampling_dict["top_p"] = str(self.sampling.probability_threshold)
+                    sampling_dict["top_p"] = self.sampling.probability_threshold
                 if self.sampling.seed is not None:
-                    sampling_dict["seed"] = str(self.sampling.seed)
+                    sampling_dict["seed"] = self.sampling.seed
             result["sampling"] = sampling_dict
 
         if self.temperature is not None:

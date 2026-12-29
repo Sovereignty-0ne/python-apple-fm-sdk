@@ -96,12 +96,18 @@ def test_sampling_mode_greedy():
 
 def test_sampling_mode_random_no_constraints():
     """Test creating random SamplingMode without constraints."""
-    sampling = fm.SamplingMode.random(seed=42)
+    sampling = fm.SamplingMode.random()
 
     assert sampling.mode_type == "random"
     assert sampling.top is None
     assert sampling.probability_threshold is None
-    assert sampling.seed == 42
+    assert sampling.seed is None
+
+
+def test_sampling_mode_random_seed_without_constraint_error():
+    """Test that a seed without top or probability_threshold raises ValueError."""
+    with pytest.raises(ValueError, match="seed.*requires.*top.*probability_threshold"):
+        fm.SamplingMode.random(seed=42)
 
 
 def test_sampling_mode_random_with_top():
@@ -218,7 +224,7 @@ def test_sampling_mode_dataclass_behavior():
     assert sampling1 == sampling2
 
     # Different sampling modes should not be equal
-    sampling3 = fm.SamplingMode.random(seed=42)
+    sampling3 = fm.SamplingMode.random(top=50, seed=42)
     assert sampling1 != sampling3
 
 
@@ -241,3 +247,36 @@ def test_sampling_mode_repr():
     assert "random" in repr_str
     assert "50" in repr_str
     assert "42" in repr_str
+
+
+def test_to_dict_sends_sampling_parameters_as_numbers():
+    """The C layer only reads numbers; strings were silently ignored."""
+    top_k = fm.GenerationOptions(sampling=fm.SamplingMode.random(top=50, seed=42))
+    assert top_k.to_dict()["sampling"] == {"mode": "random", "top_k": 50, "seed": 42}
+
+    top_p = fm.GenerationOptions(
+        sampling=fm.SamplingMode.random(probability_threshold=0.9, seed=7)
+    )
+    assert top_p.to_dict()["sampling"] == {"mode": "random", "top_p": 0.9, "seed": 7}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sampling",
+    [
+        fm.SamplingMode.random(top=50, seed=42),
+        fm.SamplingMode.random(probability_threshold=0.9, seed=42),
+    ],
+    ids=["top_k", "top_p"],
+)
+async def test_random_sampling_seed_is_reproducible(model, sampling):
+    """The same seed gives the same output, so the seed reaches the model."""
+    options = fm.GenerationOptions(sampling=sampling, temperature=1.5)
+    prompt = "Invent a name for a fantasy city and describe it in two sentences."
+
+    responses = [
+        await fm.LanguageModelSession(model=model).respond(prompt, options=options)
+        for _ in range(3)
+    ]
+
+    assert len(set(responses)) == 1
